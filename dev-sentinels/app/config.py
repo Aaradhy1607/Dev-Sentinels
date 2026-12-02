@@ -6,6 +6,7 @@ Reads environment variables from system env and optional .env file.
 import os
 from pathlib import Path
 from functools import lru_cache
+from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
@@ -24,12 +25,18 @@ class Settings(BaseSettings):
     )
 
     # GitHub Configurations
-    GITHUB_TOKEN: str = Field(..., description="GitHub Personal Access Token or App Token with repo PR permissions")
-    GITHUB_WEBHOOK_SECRET: str = Field(..., description="Secret token configured in GitHub Webhooks")
+    GITHUB_TOKEN: str = Field(default="", description="GitHub Personal Access Token or App Token with repo PR permissions")
+    GITHUB_WEBHOOK_SECRET: str = Field(default="", description="Secret token configured in GitHub Webhooks")
 
     # Google Gemini Configurations
     GEMINI_API_KEY: str = Field(..., description="API key for Google Gemini access")
-    GEMINI_MODEL: str = Field(default="gemini-1.5-flash", description="LLM model name for LangChain analysis agents")
+    GEMINI_MODEL: str = Field(default="gemini-2.5-flash", description="LLM model name for LangChain analysis agents")
+    GEMINI_FALLBACK_MODEL: str = Field(default="gemini-2.5-flash-lite", description="Fallback Gemini model")
+    LLM_MAX_RETRIES: int = Field(default=3, ge=1, le=6, description="Maximum attempts per Gemini model")
+    REVIEW_MODE: Literal["multi_agent", "single_call"] = Field(
+        default="multi_agent",
+        description="Review workflow mode",
+    )
 
     # Server Configurations
     APP_HOST: str = Field(default="0.0.0.0", description="Host address for FastAPI server")

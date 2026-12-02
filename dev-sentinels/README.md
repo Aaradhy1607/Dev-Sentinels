@@ -1,150 +1,96 @@
-# 🛡️ DevSentinels
+# DevSentinels
 
-**DevSentinels** is a production-ready, stateful multi-agent AI system built with **FastAPI**, **LangGraph**, and **LangChain** for automated GitHub Pull Request code reviews, bug detection, and security auditing.
+DevSentinels is an automated pull request review service built with FastAPI,
+LangGraph, and Gemini. It analyzes pull request diffs for bugs, security issues,
+and refactoring opportunities, then formats the findings as Markdown for GitHub.
 
----
+## Features
 
-## 🌟 Key Features
+- HMAC-SHA256 verification for GitHub webhook requests
+- LangGraph review workflow with bug, security, and refactoring perspectives
+- Optional structured single-call review to reduce request volume
+- Retry with exponential backoff and automatic Gemini model fallback
+- Local CLI for reviewing diff files or uncommitted changes
+- Markdown summaries that can be posted to GitHub PRs
 
-- **Asynchronous FastAPI Webhook Ingestion**: Receives GitHub `pull_request` triggers (`opened`, `synchronize`, `reopened`) and delegates long-running LLM analysis to non-blocking background workers.
-- **HMAC SHA-256 Webhook Verification**: Strictly validates the `X-Hub-Signature-256` header using constant-time comparison (`hmac.compare_digest`) against timing attacks.
-- **Stateful Multi-Agent LangGraph Workflow**:
-  1. 🐛 **Bug & Logic Analysis Agent**: Pinpoints edge cases, unhandled exceptions, type bugs, and logic flaws.
-  2. 🔒 **Security Audit Agent**: Audits OWASP Top 10 vulnerabilities, hardcoded secrets, exposed keys, and insecure deserialization.
-  3. 🚀 **Refactoring Agent**: Identifies code-smell anti-patterns, performance bottlenecks, and clean-code optimizations.
-  4. 📋 **Aggregator Node**: Compiles findings into an actionable markdown report.
-- **Direct GitHub Feedback**: Automatically posts the consolidated review summary directly to the GitHub PR conversation via GitHub REST API / PyGithub.
+## Setup
 
----
-
-## 📁 Project Directory Structure
-
-```text
-dev-sentinels/
-├── app/
-│   ├── __init__.py
-│   ├── main.py              # FastAPI app initialization, CORS middleware, routes inclusion
-│   ├── config.py            # Pydantic BaseSettings for env variables
-│   ├── services/
-│   │   ├── __init__.py
-│   │   ├── github_service.py # Fetches diff, posts PR review comments via GitHub API
-│   │   └── webhook_handler.py # Validates signature and parses PR payloads
-│   └── agents/
-│       ├── __init__.py
-│       ├── graph.py         # LangGraph state graph definition & orchestration
-│       └── prompts.py       # System prompts for Bug, Security, and Refactoring agents
-├── .env.example
-├── requirements.txt
-└── README.md
-```
-
----
-
-## 🚀 Quickstart & Setup
-
-### 1. Prerequisites
-- Python 3.10+
-- An OpenAI API Key (`OPENAI_API_KEY`) or Google Gemini API Key (`GEMINI_API_KEY`)
-- A GitHub Personal Access Token (PAT) with `repo` or `pull_requests:write` permissions
-- [ngrok](https://ngrok.com/) for exposing the local server to GitHub webhooks
-
-### 2. Clone and Install Dependencies
+Use Python 3.10 or newer. Create and activate a virtual environment, then install
+the application and test dependencies:
 
 ```bash
-cd dev-sentinels
-
-# Create virtual environment
-python -m venv venv
-
-# Activate virtual environment
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+python -m venv .venv
 ```
 
-### 3. Configure Environment Variables
-
-Copy the example environment file and fill in your secrets:
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+```
 
 ```bash
-cp .env.example .env
+# macOS/Linux
+source .venv/bin/activate
 ```
 
-Edit `.env`:
-```env
-GITHUB_TOKEN=ghp_yourPersonalAccessTokenHere
-GITHUB_WEBHOOK_SECRET=your_super_secret_webhook_passphrase
-OPENAI_API_KEY=sk-proj-yourOpenAiKeyHere
-OPENAI_MODEL=gpt-4o
-APP_HOST=0.0.0.0
-APP_PORT=8000
-DEBUG=False
+```bash
+python -m pip install -r requirements.txt
 ```
 
-### 4. Start the Application
+Configure environment variables directly or in a local `.env` file:
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes | — | Google Gemini API key |
+| `GEMINI_MODEL` | No | `gemini-2.5-flash` | Primary Gemini model |
+| `GEMINI_FALLBACK_MODEL` | No | `gemini-2.5-flash-lite` | Model tried after primary model failures |
+| `LLM_MAX_RETRIES` | No | `3` | Attempts per model, from 1 to 6 |
+| `REVIEW_MODE` | No | `multi_agent` | `multi_agent` or `single_call` |
+| `GITHUB_TOKEN` | For GitHub integration | — | Token with permission to read PRs and post comments |
+| `GITHUB_WEBHOOK_SECRET` | For webhook server | — | Secret used to verify GitHub webhook signatures |
+| `APP_HOST` | No | `0.0.0.0` | API bind address |
+| `APP_PORT` | No | `8000` | API port |
+| `DEBUG` | No | `false` | Debug mode |
+
+`multi_agent` runs three specialized model calls. `single_call` requests a
+structured response containing all three review sections in one model call.
+
+## Local CLI review
+
+From this directory, review a unified diff file:
+
+```bash
+python -m app.cli review --diff-file path/to/change.diff
+```
+
+Or review changes returned by `git diff` in the current repository:
+
+```bash
+python -m app.cli review
+```
+
+Both CLI modes require `GEMINI_API_KEY`, but do not require GitHub credentials,
+a webhook server, or ngrok.
+
+## Run the API
+
+For GitHub webhook processing, configure the GitHub variables and start the API:
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Verify service health:
+Configure a GitHub **pull_request** webhook to send events to
+`https://<your-host>/api/webhook/github`. For local webhook testing, expose the
+server using a tunnel such as ngrok. Health check: `http://localhost:8000/health`.
+
+## Tests
+
+Run the tests from this directory:
+
 ```bash
-curl http://localhost:8000/health
-# {"status":"healthy","service":"DevSentinels","version":"1.0.0"}
+python -m pytest
 ```
 
----
+## Contributing
 
-## 🌐 Local Testing with ngrok & GitHub Webhooks
-
-To test incoming Pull Requests locally:
-
-### Step 1: Start an ngrok Tunnel
-In a new terminal window, run:
-```bash
-ngrok http 8000
-```
-ngrok will provide a public HTTPS forwarding URL, for example:
-`https://abc1-23-45-67-89.ngrok-free.app`
-
-### Step 2: Configure the Webhook in GitHub
-1. Open your GitHub repository in your browser.
-2. Navigate to **Settings** -> **Webhooks** -> **Add webhook**.
-3. Set the following fields:
-   - **Payload URL**: `https://<your-ngrok-subdomain>.ngrok-free.app/api/webhook/github`
-   - **Content type**: `application/json`
-   - **Secret**: Enter the exact secret string you set in `GITHUB_WEBHOOK_SECRET` in `.env`.
-   - **SSL verification**: Enable SSL verification.
-4. Under **Which events would you like to trigger this webhook?**:
-   - Choose **Let me select individual events**.
-   - Check **Pull requests**.
-   - Uncheck everything else.
-5. Click **Add webhook**. GitHub will send a test `ping` event, and DevSentinels will acknowledge it with `200 OK`.
-
----
-
-## 🧪 Testing the Workflow
-
-1. Create a new branch in your repository:
-   ```bash
-   git checkout -b test-dev-sentinels
-   ```
-2. Make a change (e.g. create a file with a deliberate logic bug or hardcoded key) and commit it:
-   ```python
-   # test.py
-   API_KEY = "sk-1234567890abcdef1234567890abcdef"
-   def calculate_discount(price, discount):
-       return price / discount # Potential ZeroDivisionError
-   ```
-3. Push and open a Pull Request against `main`.
-4. DevSentinels will:
-   - Verify the webhook signature.
-   - Return an HTTP `202 Accepted` to GitHub immediately.
-   - Concurrently fetch the unified diff.
-   - Run the stateful LangGraph agents (`bug_agent` -> `security_agent` -> `refactoring_agent` -> `aggregator`).
-   - Post an automated review comment directly onto your PR.
-
+See the repository-root [contribution guide](../CONTRIBUTING.md).

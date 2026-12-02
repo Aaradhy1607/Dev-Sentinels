@@ -46,7 +46,19 @@ Set the required environment variables:
 export GITHUB_TOKEN="your-github-token"
 export GITHUB_WEBHOOK_SECRET="your-webhook-secret"
 export GEMINI_API_KEY="your-gemini-api-key"
-export GEMINI_MODEL="gemini-1.5-flash"
+export GEMINI_MODEL="gemini-2.5-flash"
+export GEMINI_FALLBACK_MODEL="gemini-2.5-flash-lite"
+export LLM_MAX_RETRIES="3"
+export REVIEW_MODE="multi_agent"
+```
+
+For a local review without GitHub credentials, a webhook server, or ngrok, run
+from `dev-sentinels/`:
+
+```bash
+python -m app.cli review --diff-file path/to/change.diff
+# Or review the current working tree's git diff:
+python -m app.cli review
 ```
 
 Start the API:

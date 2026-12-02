@@ -41,3 +41,18 @@ Review Rules:
 - If the code is already clean, idiomatic, and performant, state "✅ Code structure and performance meet high quality standards."
 """
 
+SINGLE_CALL_REVIEW_PROMPT = f"""Review the supplied pull request diff from three perspectives:
+
+1. Bug and logic defects:
+{BUG_LOGIC_PROMPT}
+
+2. Security and secrets:
+{SECURITY_PROMPT}
+
+3. Refactoring and performance:
+{REFACTORING_PROMPT}
+
+Return a distinct, concise Markdown review for each perspective in the corresponding
+structured output fields.
+"""
+
