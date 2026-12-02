@@ -76,6 +76,19 @@ def _is_transient_error(exc: Exception) -> bool:
     )
 
 
+def _is_model_unavailable_error(exc: Exception) -> bool:
+    details = [str(exc), type(exc).__name__]
+    for attribute in ("status_code", "code"):
+        value = getattr(exc, attribute, None)
+        if value is not None:
+            details.append(str(value))
+    response = getattr(exc, "response", None)
+    if response is not None and getattr(response, "status_code", None) is not None:
+        details.append(str(response.status_code))
+    message = " ".join(details).lower()
+    return "404" in message or "not_found" in message or "not found" in message
+
+
 def _normalize_response_content(content: object) -> str:
     if isinstance(content, str):
         return content.strip()
@@ -127,6 +140,9 @@ async def _invoke_with_retry_and_fallback(
                     settings.LLM_MAX_RETRIES,
                     type(exc).__name__,
                 )
+                if _is_model_unavailable_error(exc):
+                    logger.info("Gemini model %s is unavailable; trying the fallback model", model)
+                    break
                 if not _is_transient_error(exc):
                     break
                 if attempt < settings.LLM_MAX_RETRIES:

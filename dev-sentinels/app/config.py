@@ -30,8 +30,8 @@ class Settings(BaseSettings):
 
     # Google Gemini Configurations
     GEMINI_API_KEY: str = Field(..., description="API key for Google Gemini access")
-    GEMINI_MODEL: str = Field(default="gemini-2.5-flash", description="LLM model name for LangChain analysis agents")
-    GEMINI_FALLBACK_MODEL: str = Field(default="gemini-2.5-flash-lite", description="Fallback Gemini model")
+    GEMINI_MODEL: str = Field(default="gemini-3.5-flash-lite", description="LLM model name for LangChain analysis agents")
+    GEMINI_FALLBACK_MODEL: str = Field(default="gemini-3.5-flash", description="Fallback Gemini model")
     LLM_MAX_RETRIES: int = Field(default=3, ge=1, le=6, description="Maximum attempts per Gemini model")
     REVIEW_MODE: Literal["multi_agent", "single_call"] = Field(
         default="multi_agent",

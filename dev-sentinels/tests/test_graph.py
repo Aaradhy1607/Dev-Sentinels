@@ -21,8 +21,8 @@ def _settings(mode="multi_agent", retries=3):
 def test_model_defaults_and_retry_range():
     settings = Settings(_env_file=None, GEMINI_API_KEY="test-api-key")
 
-    assert settings.GEMINI_MODEL == "gemini-2.5-flash"
-    assert settings.GEMINI_FALLBACK_MODEL == "gemini-2.5-flash-lite"
+    assert settings.GEMINI_MODEL == "gemini-3.5-flash-lite"
+    assert settings.GEMINI_FALLBACK_MODEL == "gemini-3.5-flash"
     assert settings.LLM_MAX_RETRIES == 3
     assert settings.REVIEW_MODE == "multi_agent"
     with pytest.raises(ValueError):
@@ -94,6 +94,30 @@ async def test_primary_exhaustion_uses_fallback_model(monkeypatch):
         "gemini-primary",
         "gemini-fallback",
     ]
+
+
+@pytest.mark.asyncio
+async def test_model_not_found_fails_over_without_retries(monkeypatch):
+    settings = _settings(retries=3)
+    monkeypatch.setattr(graph, "get_settings", lambda: settings)
+    calls = []
+
+    class FakeLLM:
+        def __init__(self, model):
+            self.model = model
+
+        async def ainvoke(self, _messages):
+            calls.append(self.model)
+            if self.model == settings.GEMINI_MODEL:
+                raise RuntimeError("404 NOT_FOUND: model unavailable")
+            return SimpleNamespace(content="Fallback model review")
+
+    monkeypatch.setattr(graph, "_get_llm", FakeLLM)
+
+    result = await graph._invoke_with_retry_and_fallback("system", "user")
+
+    assert result == "Fallback model review"
+    assert calls == ["gemini-primary", "gemini-fallback"]
 
 
 @pytest.mark.asyncio

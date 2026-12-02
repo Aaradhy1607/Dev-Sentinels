@@ -26,9 +26,10 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Set `GEMINI_API_KEY` before running a review. For webhook/API development, also
-configure `GITHUB_TOKEN` and `GITHUB_WEBHOOK_SECRET`. Do not commit credentials,
-local `.env` files, or generated review data.
+Set `GEMINI_API_KEY` before running a review. The default models are
+`gemini-3.5-flash-lite` (primary) and `gemini-3.5-flash` (fallback). For webhook/API
+development, also configure `GITHUB_TOKEN` and `GITHUB_WEBHOOK_SECRET`. Do not
+commit credentials, local `.env` files, or generated review data.
 
 ## Run a local review
 

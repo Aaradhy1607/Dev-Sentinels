@@ -41,8 +41,8 @@ Configure environment variables directly or in a local `.env` file:
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Yes | — | Google Gemini API key |
-| `GEMINI_MODEL` | No | `gemini-2.5-flash` | Primary Gemini model |
-| `GEMINI_FALLBACK_MODEL` | No | `gemini-2.5-flash-lite` | Model tried after primary model failures |
+| `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Primary Gemini model |
+| `GEMINI_FALLBACK_MODEL` | No | `gemini-3.5-flash` | Model tried after primary model failures |
 | `LLM_MAX_RETRIES` | No | `3` | Attempts per model, from 1 to 6 |
 | `REVIEW_MODE` | No | `multi_agent` | `multi_agent` or `single_call` |
 | `GITHUB_TOKEN` | For GitHub integration | — | Token with permission to read PRs and post comments |
