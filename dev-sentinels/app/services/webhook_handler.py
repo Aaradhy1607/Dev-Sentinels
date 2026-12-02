@@ -31,7 +31,9 @@ class PullRequestEventInfo(BaseModel):
 
 class WebhookHandler:
     """
-    Service responsible for validating GitHub webhook payloads.
+    Validates GitHub webhook payloads and normalizes PR events for review processing.
+
+    The downstream review worker updates the managed PR comment through GitHubService.
     """
 
     def __init__(self, secret: Optional[str] = None):

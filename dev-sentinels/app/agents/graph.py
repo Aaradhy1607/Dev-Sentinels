@@ -151,7 +151,7 @@ async def _invoke_with_retry_and_fallback(
 
     attempted_models = " and ".join(f"`{model}`" for model in models)
     return (
-        "⚠️ **AI review unavailable.**\n\n"
+        "**AI review unavailable.**\n\n"
         f"DevSentinels could not complete this analysis with {attempted_models} after up to "
         f"{settings.LLM_MAX_RETRIES} attempt(s) per model. Check Gemini availability, "
         "API quota, and credentials, then try again."
@@ -208,41 +208,58 @@ async def single_call_review_node(state: PRReviewState) -> dict:
 
 async def aggregator_node(state: PRReviewState, review_mode: Optional[str] = None) -> dict:
     """
-    Combines agent reviews into a comprehensive, beautifully structured GitHub Markdown comment.
+    Combines agent reviews into a concise, structured GitHub Markdown comment.
     """
-    repo = state["repo_name"]
-    pr_num = state["pr_number"]
-    title = state["pr_title"]
-    author = state["pr_author"]
+    settings = get_settings()
+    mode = (review_mode or settings.REVIEW_MODE).replace("_", " ").title()
+    categories = (
+        ("Bug & Logic", "bug_review"),
+        ("Security & Secrets", "security_review"),
+        ("Refactoring & Performance", "refactoring_review"),
+    )
+    reviews = {}
+    statuses = {}
 
-    bug_section = state.get("bug_review") or "No bug findings reported."
-    sec_section = state.get("security_review") or "No security findings reported."
-    refactor_section = state.get("refactoring_review") or "No refactoring suggestions reported."
+    for label, key in categories:
+        review = (state.get(key) or "").strip()
+        for emoji in ("🛡️", "🐛", "🔒", "🚀", "⚠️", "✅"):
+            review = review.replace(emoji, "")
+        review = review.strip()
+        if not review or "ai review unavailable" in review.lower():
+            statuses[label] = "Unavailable"
+            reviews[label] = "Review unavailable."
+        elif review.casefold() == "no issues found.":
+            statuses[label] = "Pass"
+            reviews[label] = "No issues found."
+        else:
+            statuses[label] = "Action Required"
+            if len(review) > 300 or len(review.splitlines()) > 4:
+                review = (
+                    "<details>\n<summary>View details</summary>\n\n"
+                    f"{review}\n\n</details>"
+                )
+            reviews[label] = review
 
-    mode = (review_mode or get_settings().REVIEW_MODE).replace("_", " ").title()
-    markdown_summary = f"""## 🛡️ DevSentinels Automated PR Review
+    status_rows = "\n".join(
+        f"| {label} | {statuses[label]} |"
+        for label, _key in categories
+    )
+    sections = "\n\n".join(
+        f"### {label}\n\n{reviews[label]}"
+        for label, _key in categories
+    )
+    markdown_summary = f"""<!-- devsentinels-review -->
+## DevSentinels PR Review
 
-> **PR #{pr_num}**: {title}  
-> **Author**: @{author} | **Repository**: `{repo}`  
-> **Engine**: LangGraph {mode} Sentinel Workflow
+**PR #{state["pr_number"]}** · **Author:** @{state["pr_author"]} · **Repo:** `{state["repo_name"]}` · **Mode:** {mode}
 
----
+| Category | Status |
+| --- | --- |
+{status_rows}
 
-### 1. 🐛 Bug & Logic Analysis
-{bug_section}
+{sections}
 
----
-
-### 2. 🔒 Security & Secrets Audit
-{sec_section}
-
----
-
-### 3. 🚀 Refactoring & Performance Optimizations
-{refactor_section}
-
----
-*Generated with care by **DevSentinels** • Automated Pull Request Sentinel*
+DevSentinels · Mode: {mode} · Primary: {settings.GEMINI_MODEL}
 """
     return {"final_summary": markdown_summary}
 

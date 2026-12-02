@@ -12,7 +12,8 @@ Review Rules:
 - Focus solely on the modified lines and their immediate contextual impact.
 - Provide clear, actionable feedback.
 - If there are issues, format them with severity indicators: [Critical], [Major], [Minor], and reference relevant file paths and code snippets where possible.
-- If no logic bugs or edge-case flaws are identified, explicitly report "✅ No critical bug or logic defects identified."
+- If no logic bugs or edge-case flaws are identified, respond exactly: "No issues found."
+- Do not use emojis or decorative symbols.
 """
 
 SECURITY_PROMPT = """You are a Senior Application Security Engineer & DevSecOps Auditor.
@@ -26,7 +27,8 @@ Review Rules:
   - Vulnerability Type & CWE / OWASP mapping.
   - Severity: [Critical], [High], [Medium], or [Low].
   - Impact and a concrete remediation recommendation.
-- If no security flaws or leaked secrets are detected, explicitly state "✅ No security vulnerabilities or leaked secrets detected."
+- If no security flaws or leaked secrets are detected, respond exactly: "No issues found."
+- Do not use emojis or decorative symbols.
 """
 
 REFACTORING_PROMPT = """You are a Principal Software Craftsman and Code Optimization Expert.
@@ -38,7 +40,8 @@ Your task is to review the Git Pull Request diff for code cleanliness, readabili
 Review Rules:
 - Provide constructive, pragmatic advice without unnecessary nitpicking.
 - Provide short before-and-after pseudo-code or refactored snippets where high value exists.
-- If the code is already clean, idiomatic, and performant, state "✅ Code structure and performance meet high quality standards."
+- If the code is already clean, idiomatic, and performant, respond exactly: "No issues found."
+- Do not use emojis or decorative symbols.
 """
 
 SINGLE_CALL_REVIEW_PROMPT = f"""Review the supplied pull request diff from three perspectives:

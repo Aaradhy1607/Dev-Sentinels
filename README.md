@@ -1,104 +1,115 @@
 # Dev-Sentinels
 
-Dev-Sentinels is an automated, multi-agent AI code review service for GitHub pull requests. It receives signed GitHub webhooks, analyzes pull request diffs with specialized LangGraph agents, and posts a consolidated review back to the pull request.
+[![CI](https://github.com/yashita72/Dev-Sentinels/actions/workflows/ci.yml/badge.svg)](https://github.com/yashita72/Dev-Sentinels/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-API-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-workflow-1C3C3C.svg)](https://www.langchain.com/langgraph)
+[![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Features
-
-- FastAPI webhook service with asynchronous background processing
-- HMAC-SHA256 verification for GitHub webhook requests
-- LangGraph workflow for bug and logic analysis, security auditing, and refactoring suggestions
-- Automatic Markdown review comments on GitHub pull requests
-- Health and service information endpoints
-- Render deployment configuration included
+Dev-Sentinels is an open-source AI code review tool for GitHub pull requests and local changes. It uses FastAPI to accept signed GitHub webhooks or a local CLI diff, then runs a LangGraph workflow with bug, security, and refactoring reviewers powered by Gemini. The resulting review is formatted as Markdown and can be posted as a comment on the pull request.
 
 ## Architecture
 
-```text
-GitHub pull_request webhook -> FastAPI -> LangGraph review workflow
-                                      -> Bug, Security, and Refactoring agents
-                                      -> Aggregated Markdown GitHub comment
+```mermaid
+flowchart LR
+    Input[GitHub Webhook / Local CLI] --> API[FastAPI]
+    API --> Workflow[LangGraph Sentinel Workflow]
+    Workflow --> Bug[Bug Review]
+    Workflow --> Security[Security Review]
+    Workflow --> Refactor[Refactoring Review]
+    Bug --> Gemini[Gemini 3.5]
+    Security --> Gemini
+    Refactor --> Gemini
+    Gemini --> Comment[GitHub PR Comment]
 ```
 
-The application source lives in [`dev-sentinels/`](./dev-sentinels).
+## Example review
 
-## Requirements
+```markdown
+## Dev-Sentinels Review
 
-- Python 3.10 or newer
-- A GitHub token that can read pull requests and write pull request comments
-- A GitHub webhook secret
-- A Google Gemini API key
-- A publicly reachable HTTPS endpoint for GitHub webhooks when running outside a hosted environment
+### Bugs
+- **[High]** Handle an empty response before indexing the first result.
+  - This path raises an `IndexError` when the service returns no results.
 
-## Local setup
+### Security
+- No security issues found.
+
+### Refactoring
+- Consider extracting the repeated validation into a helper.
+```
+
+## Quickstart
+
+Both modes run from `dev-sentinels/`. Python 3.11+ is recommended.
 
 ```bash
 git clone https://github.com/yashita72/Dev-Sentinels.git
 cd Dev-Sentinels/dev-sentinels
-
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
 ```
 
-Set the required environment variables:
+Activate the virtual environment and install dependencies:
 
-```bash
-export GITHUB_TOKEN="your-github-token"
-export GITHUB_WEBHOOK_SECRET="your-webhook-secret"
-export GEMINI_API_KEY="your-gemini-api-key"
-export GEMINI_MODEL="gemini-3.5-flash-lite"
-export GEMINI_FALLBACK_MODEL="gemini-3.5-flash"
-export LLM_MAX_RETRIES="3"
-export REVIEW_MODE="multi_agent"
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
 ```
 
-For a local review without GitHub credentials, a webhook server, or ngrok, run
-from `dev-sentinels/`:
+```bash
+# macOS/Linux
+source .venv/bin/activate
+```
 
 ```bash
-python -m app.cli review --diff-file path/to/change.diff
-# Or review the current working tree's git diff:
+python -m pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. The local CLI does not
+need GitHub credentials.
+
+### Local CLI Mode
+
+Review the current working tree's diff:
+
+```bash
 python -m app.cli review
 ```
 
-Start the API:
+Or provide a unified diff:
+
+```bash
+python -m app.cli review --diff-file path/to/change.diff
+```
+
+### Webhook Server Mode
+
+For GitHub integration, also set `GITHUB_TOKEN` and `GITHUB_WEBHOOK_SECRET` in
+`.env`, then start the server:
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-curl http://localhost:8000/health
 ```
 
-## GitHub webhook configuration
+Configure a GitHub **pull_request** webhook to send requests to
+`https://<your-host>/api/webhook/github`. The service processes `opened`,
+`synchronize`, and `reopened` actions. The health endpoint is available at
+`http://localhost:8000/health`.
 
-Create a webhook in the repository you want to review with:
+### Tests
 
-- **Payload URL:** `https://your-domain.example/api/webhook/github`
-- **Content type:** `application/json`
-- **Secret:** the value of `GITHUB_WEBHOOK_SECRET`
-- **Events:** Pull requests
+From `dev-sentinels/`, run:
 
-Dev-Sentinels processes the `opened`, `synchronize`, and `reopened` pull request actions. Use [ngrok](https://ngrok.com/) or a hosted deployment to expose a local service to GitHub.
+```bash
+python -m pytest
+```
 
-## Endpoints
+## Roadmap & Contributing
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/` | Service information and links |
-| `GET` | `/health` | Health check |
-| `POST` | `/api/webhook/github` | Signed GitHub webhook ingestion |
-
-Interactive API documentation is available at `/docs` when the service is running.
-
-## Deployment
-
-The repository includes [`render.yaml`](./dev-sentinels/render.yaml) and a `Procfile` for Render-compatible deployments. Configure `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, and `GEMINI_API_KEY` as platform secrets.
-
-## Security notes
-
-- Keep tokens, API keys, and webhook secrets out of source control.
-- Configure GitHub webhook signature verification with a strong, private secret.
-- Grant the GitHub token only the permissions required to read pull requests and post comments.
+See the [contribution guide](CONTRIBUTING.md) for development setup and pull
+request guidance. Help shape the roadmap by [opening an issue](https://github.com/yashita72/Dev-Sentinels/issues)
+or contributing an improvement.
 
 ## License
 
-This project is licensed under the [MIT License](./LICENSE).
+Dev-Sentinels is distributed under the [MIT License](LICENSE).

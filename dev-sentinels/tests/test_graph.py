@@ -133,7 +133,7 @@ async def test_final_failure_returns_clean_markdown_warning(monkeypatch):
 
     result = await graph._invoke_with_retry_and_fallback("system", "user")
 
-    assert result.startswith("⚠️ **AI review unavailable.**")
+    assert result.startswith("**AI review unavailable.**")
     assert "provider payload" not in result
     assert "gemini-fallback" in result
 
@@ -206,10 +206,18 @@ async def test_multi_agent_graph_populates_markdown_summary(monkeypatch):
     result = await graph.build_review_graph("multi_agent").ainvoke(_initial_state())
 
     assert len(calls) == 3
-    assert "LangGraph Multi Agent Sentinel Workflow" in result["final_summary"]
-    assert "### 1. 🐛 Bug & Logic Analysis\nReview 1" in result["final_summary"]
-    assert "### 2. 🔒 Security & Secrets Audit\nReview 2" in result["final_summary"]
-    assert "### 3. 🚀 Refactoring & Performance Optimizations\nReview 3" in result["final_summary"]
+    summary = result["final_summary"]
+    assert summary.startswith("<!-- devsentinels-review -->")
+    assert "## DevSentinels PR Review" in summary
+    assert "**PR #12** · **Author:** @contributor · **Repo:** `owner/repository` · **Mode:** Multi Agent" in summary
+    assert "| Bug & Logic | Action Required |" in summary
+    assert "| Security & Secrets | Action Required |" in summary
+    assert "| Refactoring & Performance | Action Required |" in summary
+    assert "### Bug & Logic\n\nReview 1" in summary
+    assert "### Security & Secrets\n\nReview 2" in summary
+    assert "### Refactoring & Performance\n\nReview 3" in summary
+    assert "DevSentinels · Mode: Multi Agent · Primary: gemini-primary" in summary
+    assert not any(emoji in summary for emoji in ("🛡️", "🐛", "🔒", "🚀", "⚠️", "✅"))
 
 
 @pytest.mark.asyncio
@@ -229,7 +237,42 @@ async def test_single_call_graph_uses_structured_review_and_markdown(monkeypatch
     result = await graph.build_review_graph("single_call").ainvoke(_initial_state())
 
     assert calls == [True]
-    assert "LangGraph Single Call Sentinel Workflow" in result["final_summary"]
-    assert "### 1. 🐛 Bug & Logic Analysis\nNo bugs" in result["final_summary"]
-    assert "### 2. 🔒 Security & Secrets Audit\nNo security issues" in result["final_summary"]
-    assert "### 3. 🚀 Refactoring & Performance Optimizations\nNo changes suggested" in result["final_summary"]
+    summary = result["final_summary"]
+    assert "| Bug & Logic | Action Required |" in summary
+    assert "| Security & Secrets | Action Required |" in summary
+    assert "| Refactoring & Performance | Action Required |" in summary
+
+
+@pytest.mark.asyncio
+async def test_aggregator_shows_concise_pass_and_unavailable_states(monkeypatch):
+    monkeypatch.setattr(graph, "get_settings", lambda: _settings("single_call"))
+    state = _initial_state()
+    state.update(
+        bug_review="No issues found.",
+        security_review="**AI review unavailable.** Provider could not complete the review.",
+        refactoring_review=None,
+    )
+
+    result = await graph.aggregator_node(state, "single_call")
+    summary = result["final_summary"]
+
+    assert "| Bug & Logic | Pass |" in summary
+    assert "| Security & Secrets | Unavailable |" in summary
+    assert "| Refactoring & Performance | Unavailable |" in summary
+    assert "### Bug & Logic\n\nNo issues found." in summary
+    assert "Review unavailable." in summary
+
+
+@pytest.mark.asyncio
+async def test_aggregator_collapses_verbose_findings(monkeypatch):
+    monkeypatch.setattr(graph, "get_settings", lambda: _settings())
+    state = _initial_state()
+    finding = "⚠️ A detailed finding. " * 20
+    state["bug_review"] = finding
+
+    result = await graph.aggregator_node(state)
+    summary = result["final_summary"]
+
+    assert "<details>\n<summary>View details</summary>" in summary
+    assert "A detailed finding." in summary
+    assert not any(emoji in summary for emoji in ("🛡️", "🐛", "🔒", "🚀", "⚠️", "✅"))
