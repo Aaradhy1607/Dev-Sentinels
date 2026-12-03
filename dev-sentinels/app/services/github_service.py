@@ -10,6 +10,7 @@ from typing import Optional
 import httpx
 
 from app.config import get_settings
+from app.services.diff_filter import filter_review_diff
 
 logger = logging.getLogger(__name__)
 REVIEW_MARKER = "<!-- devsentinels-review -->"
@@ -57,7 +58,7 @@ class GitHubService:
                 )
                 response.raise_for_status()
 
-            return response.text
+            return filter_review_diff(response.text)
 
     async def post_pr_comment(self, repo_full_name: str, pr_number: int, comment_body: str) -> bool:
         """

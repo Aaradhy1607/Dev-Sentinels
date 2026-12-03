@@ -70,6 +70,8 @@ need GitHub credentials.
 
 ### Local CLI Mode
 
+GitHub and local reviews skip dependency lockfiles (npm, Yarn, pnpm and Poetry), minified JavaScript and files in `dist/` directories.
+
 Review the current working tree's diff:
 
 ```bash

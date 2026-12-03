@@ -6,10 +6,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.services.diff_filter import filter_review_diff
+
 
 def _read_diff(diff_file: str | None) -> str:
     if diff_file:
-        return Path(diff_file).read_text(encoding="utf-8")
+        return filter_review_diff(Path(diff_file).read_text(encoding="utf-8"))
     result = subprocess.run(
         ["git", "diff"],
         check=True,
@@ -17,7 +19,7 @@ def _read_diff(diff_file: str | None) -> str:
         text=True,
         encoding="utf-8",
     )
-    return result.stdout
+    return filter_review_diff(result.stdout)
 
 
 async def _review(diff_text: str) -> str:
