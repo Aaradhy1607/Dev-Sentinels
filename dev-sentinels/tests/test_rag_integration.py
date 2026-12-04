@@ -250,3 +250,79 @@ def test_cli_flag_precedence_and_validation(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main()
     assert exc.value.code == 2
+
+
+def test_cli_diff_matches_repo_root_for_deletion_only_and_mixed_diffs(tmp_path, monkeypatch):
+    repo = tmp_path / "repo_del"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True)
+
+    (repo / "keep.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "gone_dir").mkdir()
+    (repo / "gone_dir" / "obsolete.py").write_text("def old():\n    return 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "initial"], cwd=repo, check=True)
+
+    # Delete file AND its parent directory, then commit the deletion
+    subprocess.run(["git", "rm", "-q", "gone_dir/obsolete.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "remove obsolete"], cwd=repo, check=True)
+    assert not (repo / "gone_dir").exists()
+
+    deletion_diff = subprocess.check_output(
+        ["git", "-C", str(repo), "diff", "HEAD~1", "HEAD"],
+        text=True,
+        encoding="utf-8",
+    )
+    assert cli._diff_matches_repo_root(deletion_diff, repo) is True
+
+    # Plain unified deletion-only diff (no `diff --git` header)
+    plain_deletion_diff = (
+        "--- gone_dir/obsolete.py\n"
+        "+++ /dev/null\n"
+        "@@ -1,2 +0,0 @@\n"
+        "-def old():\n"
+        "-    return 1\n"
+    )
+    assert cli._diff_matches_repo_root(plain_deletion_diff, repo) is True
+
+    # Mixed modified + deleted diff
+    mixed_diff = (
+        "diff --git a/keep.py b/keep.py\n"
+        "--- a/keep.py\n+++ b/keep.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        + deletion_diff
+    )
+    assert cli._diff_matches_repo_root(mixed_diff, repo) is True
+
+    # Windows drive paths, wildcard globs (literal pathspec), and traversal must be rejected
+    for unsafe in ("C:/Windows/System32/cmd.exe", "C:\\temp\\a.py", "../outside.py", "*.py"):
+        bad_diff = f"--- {unsafe}\n+++ /dev/null\n@@ -1 +0,0 @@\n-secret\n"
+        assert cli._diff_matches_repo_root(bad_diff, repo) is False
+
+    unrelated_repo = tmp_path / "other_repo"
+    unrelated_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=unrelated_repo, check=True)
+    assert cli._diff_matches_repo_root(deletion_diff, unrelated_repo) is False
+
+    # End-to-end CLI invocation with --diff-file + --enable-repo-context on deletion-only diff
+    diff_file = tmp_path / "del.diff"
+    diff_file.write_text(deletion_diff, encoding="utf-8")
+
+    captured = []
+
+    async def fake_review(diff_text, *, repo_path=None, enable_repo_context=None):
+        captured.append((diff_text, repo_path, enable_repo_context))
+        return "OK"
+
+    monkeypatch.setattr(cli, "_review", fake_review)
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings(repo_context_enabled=False))
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["app.cli", "review", "--diff-file", str(diff_file), "--enable-repo-context"],
+    )
+    assert cli.main() == 0
+    assert Path(captured[-1][1]).resolve() == repo.resolve()
+    assert captured[-1][2] is True

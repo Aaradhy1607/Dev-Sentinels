@@ -2,9 +2,10 @@
 
 import argparse
 import asyncio
+import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Optional
 
 from app.config import get_settings
@@ -67,17 +68,88 @@ def _resolve_effective_repo_context_flag(
     return None
 
 
-def _diff_matches_repo_root(diff_text: str, repo_root: Path) -> bool:
+def _extract_diff_candidate_paths(diff_text: str) -> list[str]:
     """
-    Best-effort check that at least one changed file in `diff_text` exists
-    under `repo_root` (or was deleted from git history).
+    Collects file paths referenced in `diff_text`, including deleted files
+    from plain unified `--- <path>` / `+++ /dev/null` headers.
     """
     from app.rag.retriever import DiffQueryExtractor
 
-    query = DiffQueryExtractor.extract(diff_text)
-    if not query.changed_files:
+    paths = list(DiffQueryExtractor.extract(diff_text).changed_files)
+    lines = diff_text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
+            new_path = lines[i + 1][4:].split("\t", 1)[0].strip('"')
+            if new_path == "/dev/null":
+                old_path = line[4:].split("\t", 1)[0].strip('"').removeprefix("a/")
+                if old_path and old_path != "/dev/null" and old_path not in paths:
+                    paths.append(old_path)
+    return paths
+
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _is_safe_rel_path(rel: str, resolved_root: Path) -> bool:
+    """Rejects absolute paths, Windows drive paths, null bytes, and traversal."""
+    if not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel or _WINDOWS_DRIVE_RE.match(rel):
         return False
-    return any((repo_root / rel).exists() for rel in query.changed_files)
+    parts = PurePosixPath(rel).parts
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        return False
+    try:
+        candidate = (resolved_root / PurePosixPath(rel)).resolve()
+    except OSError:
+        return False
+    return candidate.is_relative_to(resolved_root)
+
+
+def _path_in_git_index_or_history(repo_root: Path, rel: str) -> bool:
+    """Returns True if `rel` is tracked in the Git index or exists in Git history."""
+    try:
+        idx_proc = subprocess.run(
+            ["git", "--literal-pathspecs", "-C", str(repo_root), "ls-files", "--error-unmatch", "--", rel],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+        )
+        if idx_proc.returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+    try:
+        log_proc = subprocess.run(
+            ["git", "--literal-pathspecs", "-C", str(repo_root), "log", "-n", "1", "--format=%H", "--", rel],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+        )
+        return log_proc.returncode == 0 and bool(log_proc.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _diff_matches_repo_root(diff_text: str, repo_root: Path) -> bool:
+    """
+    Best-effort check that at least one changed or deleted file in `diff_text`
+    exists under `repo_root` or in its Git index/history.
+    """
+    resolved_root = repo_root.resolve()
+    candidates = _extract_diff_candidate_paths(diff_text)
+    if not candidates:
+        return False
+
+    for rel in candidates:
+        if not _is_safe_rel_path(rel, resolved_root):
+            continue
+        if (resolved_root / PurePosixPath(rel)).exists():
+            return True
+        if _path_in_git_index_or_history(resolved_root, rel):
+            return True
+    return False
 
 
 async def _review(
