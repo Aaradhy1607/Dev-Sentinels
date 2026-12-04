@@ -43,6 +43,10 @@ class SymbolSignature:
     end_line: int
     min_positional: int
     max_positional: Optional[int]
+    posonly_names: tuple[str, ...] = ()
+    pos_or_kw_names: tuple[str, ...] = ()
+    kwonly_names: tuple[str, ...] = ()
+    required_pos_names: frozenset[str] = frozenset()
     required_kwonly: frozenset[str] = frozenset()
     all_param_names: frozenset[str] = frozenset()
     has_varargs: bool = False
@@ -148,28 +152,32 @@ def _extract_signature(
     file_path: str,
 ) -> SymbolSignature:
     args = node.args
-    pos_args = list(args.posonlyargs) + list(args.args)
-    # Strip leading `self` or `cls` only if not strictly needed? Keep raw count for top-level functions;
-    # for methods we skip `self`/`cls` when checking external calls if first arg is self/cls.
+    posonly_names = tuple(a.arg for a in args.posonlyargs)
+    pos_or_kw_names = tuple(a.arg for a in args.args)
+    all_pos_names = posonly_names + pos_or_kw_names
     n_defaults = len(args.defaults)
-    min_pos = len(pos_args) - n_defaults
-    max_pos: Optional[int] = None if args.vararg is not None else len(pos_args)
+    min_pos = max(0, len(all_pos_names) - n_defaults)
+    max_pos: Optional[int] = None if args.vararg is not None else len(all_pos_names)
+    required_pos = frozenset(all_pos_names[:min_pos])
 
+    kwonly_names = tuple(kw.arg for kw in args.kwonlyargs)
     req_kwonly = frozenset(
         kw.arg
         for kw, default in zip(args.kwonlyargs, args.kw_defaults)
         if default is None
     )
-    all_names = frozenset(
-        [a.arg for a in pos_args] + [kw.arg for kw in args.kwonlyargs]
-    )
+    all_names = frozenset(all_pos_names + kwonly_names)
     return SymbolSignature(
         name=node.name,
         file_path=file_path,
         start_line=getattr(node, "lineno", 1),
         end_line=getattr(node, "end_lineno", getattr(node, "lineno", 1)),
-        min_positional=max(0, min_pos),
+        min_positional=min_pos,
         max_positional=max_pos,
+        posonly_names=posonly_names,
+        pos_or_kw_names=pos_or_kw_names,
+        kwonly_names=kwonly_names,
+        required_pos_names=required_pos,
         required_kwonly=req_kwonly,
         all_param_names=all_names,
         has_varargs=args.vararg is not None,
@@ -179,7 +187,8 @@ def _extract_signature(
 
 def _is_call_compatible(sig: SymbolSignature, call: CallSite) -> Optional[str]:
     """
-    Checks if a static call site is incompatible with `sig`.
+    Checks if a static call site is incompatible with `sig` using
+    parameter-aware Python argument binding rules.
     Returns a human-readable reason string if incompatible, else None.
     """
     if call.has_starred or call.has_double_starred:
@@ -187,28 +196,41 @@ def _is_call_compatible(sig: SymbolSignature, call: CallSite) -> Optional[str]:
     if call.is_attribute_call:
         return None  # Attribute calls may bind `self` or belong to another object
 
-    # Total arguments supplied by position + keyword
-    total_supplied = call.positional_count + len(call.keyword_names)
-    if total_supplied < sig.min_positional:
-        return (
-            f"caller passes {total_supplied} arg(s), but `{sig.name}` requires at least "
-            f"{sig.min_positional}"
-        )
     if sig.max_positional is not None and call.positional_count > sig.max_positional:
         return (
             f"caller passes {call.positional_count} positional arg(s), but `{sig.name}` "
             f"accepts at most {sig.max_positional}"
         )
+
+    all_pos_names = sig.posonly_names + sig.pos_or_kw_names
+    bound_pos = set(all_pos_names[: call.positional_count])
+    pos_or_kw_set = frozenset(sig.pos_or_kw_names)
+    allowed_kw_names = pos_or_kw_set | frozenset(sig.kwonly_names)
+
+    # Check duplicate binding of positional-or-keyword parameters
+    duplicate = (bound_pos & pos_or_kw_set) & call.keyword_names
+    if duplicate:
+        dup_list = ", ".join(sorted(duplicate))
+        return f"caller passes multiple values for argument(s): {dup_list}"
+
+    if not sig.has_varkw:
+        unexpected_kw = call.keyword_names - allowed_kw_names
+        if unexpected_kw:
+            unexpected_list = ", ".join(sorted(unexpected_kw))
+            return f"caller passes unexpected keyword argument(s): {unexpected_list}"
+
+    bound_by_kw = call.keyword_names & allowed_kw_names
+    all_bound = bound_pos | bound_by_kw
+
+    missing_pos = sig.required_pos_names - all_bound
+    if missing_pos:
+        missing_list = ", ".join(sorted(missing_pos))
+        return f"caller omits required parameter(s): {missing_list}"
+
     missing_kwonly = sig.required_kwonly - call.keyword_names
     if missing_kwonly:
         missing_list = ", ".join(sorted(missing_kwonly))
         return f"caller omits required keyword-only parameter(s): {missing_list}"
-
-    if not sig.has_varkw:
-        unexpected_kw = call.keyword_names - sig.all_param_names
-        if unexpected_kw:
-            unexpected_list = ", ".join(sorted(unexpected_kw))
-            return f"caller passes unexpected keyword argument(s): {unexpected_list}"
 
     return None
 
